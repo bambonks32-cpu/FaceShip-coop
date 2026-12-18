@@ -458,7 +458,9 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
                 None => mode = WindowMode::Borderless,
             }
         }
-        let framed = mode == WindowMode::Windowed || area.is_none();
+        // (Luigi's window has no frame: it lies over its part of Mario's.)
+        let framed = (mode == WindowMode::Windowed || area.is_none()) && !options.coop_luigi;
+        let _ = COOP_LUIGI.set(options.coop_luigi);
         // A framed window gets the game's own title bar, drawn from its files; where they
         // cannot be read, Windows' own.
         let bar = match framed {
@@ -542,6 +544,7 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
         // the player may be working in another program by now.
         let focused = GetForegroundWindow() == hwnd;
         sb4_input::focus(focused);
+        crate::coop::note_focus(focused);
         keep_awake(focused);
         // (What holds the game still in the background, as the player chose, goes by it too.)
         FOCUSED.with(|f| f.set(focused));
@@ -550,6 +553,47 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
         let platform = Platform { hwnd, surface, instance };
         let made = finish_create(&options, platform, framed, placement::is_fullscreen(), refresh_rate, &device)?;
         Ok((Display { hwnd, aspect: made.aspect, refresh_rate, vr: made.vr }, made.sink))
+    }
+}
+
+/// The second player's game (see [`crate::coop`]).
+static COOP_LUIGI: OnceLock<bool> = OnceLock::new();
+
+thread_local! {
+    /// Where Luigi's window was last put, and whether it was kept above the others.
+    static PLACED: std::cell::Cell<Option<(crate::coop::Rect, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tells the split where the window is, and puts Luigi's window where Mario's game says.
+fn coop_tick(hwnd: HWND) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        let mut p = POINT { x: 0, y: 0 };
+        if GetClientRect(hwnd, &mut r) != 0 && ClientToScreen(hwnd, &mut p) != 0 {
+            crate::coop::note_window((p.x, p.y), ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32));
+        }
+        if COOP_LUIGI.get() != Some(&true) {
+            return;
+        }
+        let Some(to) = crate::coop::take_follow() else { return };
+        let front = crate::coop::focused() || crate::coop::partner_in_front();
+        let placed = PLACED.with(|c| c.get());
+        match to {
+            Some(rect) if rect.width > 0 && rect.height > 0 => {
+                if placed != Some((rect, front)) {
+                    let after = if front { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                    SetWindowPos(hwnd, after, rect.x, rect.y, rect.width, rect.height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    PLACED.with(|c| c.set(Some((rect, front))));
+                }
+            }
+            _ if placed.is_some() => {
+                ShowWindow(hwnd, SW_HIDE);
+                PLACED.with(|c| c.set(None));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -609,6 +653,7 @@ impl Display {
             let ticking = sb4_perf::timing();
             let wait = with_app(App::tick).flatten();
             sb4_perf::slow_over("window tick", ticking, Duration::from_millis(50));
+            coop_tick(self.hwnd);
             // Messages left waiting: not waited for (they are not new to `WaitMessage`).
             if cut {
                 continue;

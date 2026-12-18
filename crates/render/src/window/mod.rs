@@ -2156,6 +2156,7 @@ fn wheel(notches: f32) {
 /// asks of a window that is in use or not, such as keeping the screen awake.)
 fn focus(focused: bool) {
     sb4_input::focus(focused);
+    crate::coop::note_focus(focused);
     if !focused {
         MOUSE_HELD.with(|m| m.set(0));
         menu_pointer(Pointer::Lost);

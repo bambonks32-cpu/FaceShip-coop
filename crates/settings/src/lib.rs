@@ -12,12 +12,15 @@
 //! ```
 
 mod bindings;
+mod coop;
 mod play;
 
 pub use bindings::{
     Action, AxisDirection, Bindings, GamepadBind, Hand, InputBind, Key, MouseButton, PadAxis, PadButton,
     PadKind, ParseBindError, Slot, VrInput, VrPad, Way, swap_face_buttons,
 };
+
+pub use coop::{CoopSettings, Split, Travel};
 
 pub use play::{Bound, FAST_FORWARD_SPEEDS, FROM_LAUNCHER, InBackground, Language, PlaySettings, RESTART_EXIT_CODE, TextSpeed, restart_event_name};
 
@@ -74,6 +77,8 @@ pub struct Settings {
     pub vr: VrSettings,
     /// How the game is played: what it does in the background, its language.
     pub play: PlaySettings,
+    /// Two players at once: Mario and Luigi, each in a game of their own.
+    pub coop: CoopSettings,
     /// Launcher-only preferences. The runtime ignores this table.
     pub launcher: LauncherSettings,
     /// How the launcher keeps the game and itself up to date. The runtime ignores this table.
@@ -91,6 +96,7 @@ impl Default for Settings {
             input: InputSettings::default(),
             vr: VrSettings::default(),
             play: PlaySettings::default(),
+            coop: CoopSettings::default(),
             launcher: LauncherSettings::default(),
             updates: UpdateSettings::default(),
         }
@@ -308,6 +314,7 @@ impl Settings {
         self.input.sanitize();
         self.vr.sanitize();
         self.play.sanitize();
+        self.coop.sanitize();
     }
 }
 

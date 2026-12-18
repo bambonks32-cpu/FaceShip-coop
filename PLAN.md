@@ -4881,3 +4881,79 @@ usual.
   lists a theme's sky and backdrop shape by shape, with where each lies as seen from the seat;
   `SB4_VR_TRACE=<first>-<last>` traces the room's own frames in that range; `SB4_VR_MENU=1` opens
   the settings menu at the start as a headset has it (on the VR page), for frame dumps.
+
+## Two players
+
+Split-screen co-op, Mario and Luigi. The design choices, made with the owner of the project, are
+recorded here, then how it is built, then what still has to be checked with a real game.
+
+**Two processes.** Luigi's game is a second copy of the program (`sb4-game --coop-luigi <link>
+--nand <nand>-luigi --window WxH --aspect W:H`), with a world, camera, HUD and sound of its own.
+That is what lets the two players be in different galaxies: the recompiled game has one scene, and
+it assumes one player in hundreds of places.
+
+- **The link** (`crates/coop/src/link.rs`): a small memory-mapped file beside the settings,
+  `coop-<pid>.link`. It holds:
+  - each game's heartbeat and its state, written whole under a seqlock: where the player is, how
+    he stands, his animation, and flags such as on the ship, in a stage, in a cutscene, paused,
+    dead or loading;
+  - Luigi's remote, sampled by Mario's game from the second gamepad;
+  - the rumble flag, Luigi's pane in screen coordinates and the travel rule;
+  - a message queue each way (`msg.rs`): travel offers and answers, stars and event flags, hits,
+    regroup and notes.
+  Mario's game makes the file and deletes it at the end. Luigi's game quits when told to leave, or
+  when Mario's heartbeat has been gone for 10 s.
+- **Luigi's switch.** The hook `is_luigi_player` (`isLuigiPlayer`, 0x804D3040) answers yes in
+  Luigi's game. The game then loads Luigi's model, voice and physics everywhere it would for Luigi.
+- **One adventure.** The hooks `set_power_star` (0x804D2520) and `on_game_event_flag`
+  (0x804D2CD0) pass every star and story flag to the other game, which applies it through the
+  original functions. A guard keeps the two games from echoing each other. Luigi plays on a copy
+  of the save folder: a star either one gets lands in both, and both games write the same thing.
+- **Galaxies** (`travel.rs`). When a player picks a star, the pick is held back at the scenario
+  menu's decide nerve (`isNerve`/`setNerve`) until the travel rule allows it:
+  - *Invite* (the default) lets the player go and offers the partner a ride. Holding - accepts and
+    takes the partner there with `warp::go`; holding 2, or no answer in 12 s, declines.
+  - *Stay together* waits for a yes from the partner. When both pick at once, Mario's offer wins
+    (odd ids).
+- **The partner** (`game/app/src/partner.rs`). Each game builds the game's own `LiveActor`
+  (`new`, the constructor 0x80237320) and gives it a copy of the class's function table. Three
+  entries in the copy are native code: `attackSensor`, `receiveMsgPlayerAttack` and
+  `calcAndSetBaseMtx`. They sit at made-up guest addresses from 0x80003F00.
+  - The partner's look is the first model in `ObjectData` among `LuigiNPC`, `Luigi` and
+    `GhostLuigi` (for Mario: `MarioNPC`, `Mario`, `GhostMario`). `SB4_PARTNER_MODEL` picks
+    another.
+  - The animation is guessed from the partner's movement (wait, walk, run, jump, fall, squat, hip
+    drop) and checked with `isExistBck`.
+  - It has one enemy sensor, "Body". A touch pushes the local player. A spin, a stomp or a ground
+    pound on it is sent to the partner's game, where it hits the real player: a light flip, a
+    freeze (the stun) and a heavier flip.
+- **Screen.** `crates/coop/src/layout.rs` cuts the window: the cut that shows more picture, or
+  the one chosen in the settings, with a divider and the player colours. The cut slides open and
+  closed over 450 ms.
+  - Mario's picture is letterboxed into his pane (`render::coop::letterbox`).
+  - `widescreen::set_aspect` changes the game's layout width at run time. The camera follows at
+    once; HUD layouts follow at the next scene.
+  - Luigi's window has no frame and follows its pane, on Windows (`win32.rs`) and with SDL.
+- **Sound** (`music.rs`). One game has the music. In order: the one in a cutscene; Mario's when
+  both are in the same place or both in a hub; otherwise the latest to claim it. The other is
+  muted with a 900 ms fade. Sound effects from the pane without focus are at 45 %, panned 35 %
+  to its side.
+- **Input.** The second gamepad is Luigi's whole remote while he plays (`Host::sample_coop`, the
+  same bindings, the right stick as the pointer). While he does not, it is the Co-Star Luma's as
+  before.
+
+**Still to check with a real game** (nothing of this could run here: no disc, no GPU):
+
+- that `isLuigiPlayer` alone makes the whole game Luigi's, or whether `forceLuigiPlayer`
+  (0x804D2FC0) is needed at start;
+- the partner model names in `ObjectData`, and the bck names its animations try;
+- the layout of the `LiveActor` function table: entries 9, 19, 21, 22 and 23 (appear,
+  calcAndSetBaseMtx, attackSensor, receiveMsgPush, receiveMsgPlayerAttack). It is checked against
+  the known addresses before anything is patched, and the partner is left out if it does not
+  match;
+- that holding back the star pick at the decide nerve leaves the scenario menu in a good state;
+- how the HUD layouts take a change of width mid-scene;
+- how strong the hit reactions are.
+
+The new hooks are in `sb4.cfg`: run `sb4 build` (or `sb4 recompile`) once to take them in. macOS
+is left out for now: `mac.rs` does not yet tell the pane where it is on the screen.

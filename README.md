@@ -37,6 +37,8 @@ same.
   (pointing by turning the pad or by its touchpad, a shake for the spin, vibration). Every action
   can be rebound, with button prompts for the pad in use. A second player can join on a second
   pad, the mouse or a VR headset's controllers (Co-Star Mode).
+- **Two players.** Split-screen co-op: Mario on the first pad, Luigi on a second, each in a game
+  of his own on the same file, free to be in different galaxies (see *Two players* below).
 - **In the game.** A settings menu (F2) with every option, a real pause, fast-forward, text speed,
   saves kept with backups, and crash reports that are kept.
 - **VR.** A theater mode through OpenXR: the game on a big screen in a room of its own.
@@ -434,6 +436,25 @@ each texture it shows to `texture-dump` beside the settings file), or write them
 `sb4-hd-pack export <game-folder> <out-folder>`; [PLAN.md](PLAN.md), "Texture packs and texture
 dumping", says what is read and what is not. Dumped pictures are game data: keep them out of the
 repository.
+
+### Two players
+
+With Two players on (Controls, in the settings menu or the launcher), Start on a second gamepad
+brings Luigi in; Start and Select held together for a second and a half let him leave. The screen
+slides apart into two panes: top and bottom on 16:9 and 16:10 screens, side by side on 32:9, or
+either one by choice. Luigi's pane is a second game window kept over that part of Mario's.
+
+- **One adventure.** Both play the same save. A star or a story step either player gets is the
+  other's too, with a note on both screens.
+- **Galaxies.** Each can roam on his own. Picking a star invites the other player, who holds -
+  to come along or 2 to stay. Under *Going to a galaxy*, *Stay together* waits for both instead.
+- **Each other.** The partner is seen in your world as a solid player: a spin knocks him over, a
+  ground pound bowls him over, a step on his head stuns him. Hold 1 and - to regroup beside him.
+- **Cutscenes and pauses** are each player's own. A cutscene keeps to its pane and has the
+  music, and the sound of the player in the other pane is softer and to his side.
+
+Not on macOS yet. What is still to be tried with a real game is in [PLAN.md](PLAN.md), *Two
+players*.
 
 ## Updates
 

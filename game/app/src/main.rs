@@ -4,8 +4,10 @@
 #[macro_use(eprintln)]
 extern crate sb4_runtime;
 
+mod coop;
 mod hooks;
 mod messages;
+mod partner;
 mod remote;
 mod removed;
 mod text;
@@ -29,6 +31,9 @@ const MAIN_THREAD_STACK: usize = 256 << 20;
 const GUEST_OS: GuestOs = GuestOs { dispatch_interrupt: 0x805b_9ea0, decrementer_callback: 0x805b_4670 };
 
 struct Options {
+    /// `--coop-luigi <link>`: this game is the second player's, Luigi's, started by Mario's
+    /// game with the link the two share (see `coop.rs`).
+    coop_luigi: Option<PathBuf>,
     /// `--disc`: the folder holding the game's `sys` and `files` (found when not given).
     disc: Option<PathBuf>,
     /// `--nand`: the console's internal storage (found when not given).
@@ -142,6 +147,7 @@ enum When {
 
 fn parse_options() -> Result<Options, String> {
     let mut options = Options {
+        coop_luigi: None,
         disc: None,
         nand: None,
         timeout: None,
@@ -214,6 +220,7 @@ fn parse_options() -> Result<Options, String> {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "--disc" => options.disc = Some(PathBuf::from(value()?)),
+            "--coop-luigi" => options.coop_luigi = Some(PathBuf::from(value()?)),
             "--nand" => options.nand = Some(PathBuf::from(value()?)),
             "--timeout" => options.timeout = Some(value()?.parse().map_err(|_| "--timeout takes seconds".to_string())?),
             "--settings" => options.settings = Some(PathBuf::from(value()?)),
@@ -996,6 +1003,9 @@ impl sb4_render::MenuHost for MenuHost {
         if after.play.text_speed != before.play.text_speed {
             text::set_speed(after.play.text_speed);
         }
+        if after.coop != before.coop {
+            coop::configure(&after.coop);
+        }
         // The game's own mix of its music and its effects.
         let mix = |s: &sb4_settings::Settings| (s.audio.music_volume, s.audio.effects_volume);
         if mix(after) != mix(before) {
@@ -1472,6 +1482,17 @@ fn main() -> ExitCode {
         }
     }
     let nand = find_nand(options.nand.clone());
+    // Two players: Luigi's game joins Mario's link; Mario's game keeps the second gamepad for
+    // a second player.
+    partner::configure(disc.join("files"));
+    match &options.coop_luigi {
+        Some(link) => {
+            if let Err(e) = coop::start_luigi(link, &settings.coop) {
+                return fail(e);
+            }
+        }
+        None => coop::start_host(&settings.coop, settings_file.clone(), disc.clone(), nand.clone()),
+    }
     eprintln!("game files from {}, saves in {}", disc.display(), nand.display());
     let dol_path = disc.join("sys").join("main.dol");
     let dol = match std::fs::read(&dol_path).map_err(|e| e.to_string()).and_then(|b| Dol::parse(b).map_err(|e| e.to_string())) {
@@ -1501,7 +1522,10 @@ fn main() -> ExitCode {
     let image = boot::BootImage { boot_bin: &boot_bin, bi2_bin: &bi2_bin, fst_bin: &fst_bin, ios_version: ios.unwrap_or(56) };
     boot::setup(mem, &image);
 
-    install_functions(&sb4_code::FUNCTIONS);
+    // The game's functions, and the native ones the co-op partner's actor is given guest
+    // addresses for (see `partner.rs`).
+    let functions: Vec<_> = sb4_code::FUNCTIONS.iter().copied().chain(partner::natives()).collect();
+    install_functions(&functions);
     // Where a crash ends the game: on the window's thread, as every other end.
     let _ = sb4_hw::EXIT.set(sb4_render::exit);
     // The save as it was is kept before the game replaces it, in the launcher's folder of
@@ -1651,7 +1675,8 @@ fn main() -> ExitCode {
     } else {
         widescreen::set_path_tracing(settings.graphics.path_tracing);
         let render_options = sb4_render::Options {
-            title: "FaceShip".into(),
+            title: if options.coop_luigi.is_some() { "FaceShip (Luigi)".into() } else { "FaceShip".into() },
+            coop_luigi: options.coop_luigi.is_some(),
             settings: sb4_render::Settings {
                 aspect: fixed_aspect.unwrap_or(widescreen::NATIVE_ASPECT),
                 scale: options.scale.unwrap_or(settings.graphics.internal().0),

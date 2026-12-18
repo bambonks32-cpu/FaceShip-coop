@@ -55,6 +55,7 @@ fn main() {
     }
     let options = sb4_render::Options {
         title: "FaceShip window smoke test".into(),
+        coop_luigi: false,
         settings,
         aspect_from_window: false,
         display: DisplaySettings { window_mode: mode, width: size.0, height: size.1, ..DisplaySettings::default() },

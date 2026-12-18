@@ -383,15 +383,31 @@ impl Overlay {
     /// drawn; if so the canvas is left a colour attachment, and if not, as it was.
     pub fn record(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize, mut canvas: Canvas, facts: &Facts) -> Result<bool> {
         let view = View { width: canvas.extent.width as f32, height: canvas.extent.height as f32, picture: facts.picture };
+        // Two players: the panes' frames and the line shown (see `crate::coop`). The pictures
+        // they are drawn with are read once there is something to draw.
+        let coop = crate::coop::layer(canvas.extent.width, canvas.extent.height, crate::coop::is_luigi());
+        let coop_wanted = !coop.fills.is_empty() || coop.line.is_some();
+        if coop_wanted && matches!(self.state, State::Idle) {
+            self.load_art();
+        }
+        let coop = match &self.state {
+            State::Ready(drawer) if coop_wanted => layout::coop_layer(&drawer.art, &view, &coop.fills, coop.line.as_deref()),
+            _ => Vec::new(),
+        };
         let performance = self.drawing();
         let menu = self.menu_ready();
-        if !performance && !menu {
+        if !performance && !menu && coop.is_empty() {
             return Ok(false);
         }
         if performance {
-            self.record_performance(gpu, cmd, slot, &canvas, view, facts)?;
+            self.record_performance(gpu, cmd, slot, &canvas, view, facts, &coop)?;
             // The settings menu is drawn over it, in a pass of its own.
             canvas.before = Some(attachment());
+        } else if !coop.is_empty() {
+            if let State::Ready(drawer) = &mut self.state {
+                drawer.draw(gpu, cmd, slot, &canvas, [&coop, &[], &[]])?;
+                canvas.before = Some(attachment());
+            }
         }
         if let (true, Some(page), Some(painter)) = (menu, &self.menu, &mut self.painter) {
             self.menu_scales[0] = Some((painter.draw(gpu, cmd, slot, &canvas, facts.picture, page)?, Instant::now()));
@@ -413,7 +429,7 @@ impl Overlay {
     }
 
     /// Draws the frame-rate counter or the developer panel on `canvas`.
-    fn record_performance(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize, canvas: &Canvas, view: View, facts: &Facts) -> Result<()> {
+    fn record_performance(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize, canvas: &Canvas, view: View, facts: &Facts, coop: &[Instance]) -> Result<()> {
         if self.shown != Some((view, self.mode)) || self.refreshed.elapsed() >= REFRESH {
             self.refresh(gpu, facts);
             self.graph.clear();
@@ -440,7 +456,7 @@ impl Overlay {
             };
         }
         let graph = &self.graph;
-        drawer.draw(gpu, cmd, slot, canvas, [&self.text, graph, &[]])
+        drawer.draw(gpu, cmd, slot, canvas, [&self.text, graph, coop])
     }
 
     /// Draws the settings menu, if open, over the whole of `canvas` (the game's picture on the

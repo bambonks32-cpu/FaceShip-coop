@@ -6,6 +6,7 @@ license.workspace = true
 description = "Vulkan renderer for the frames the graphics command stream produces"
 
 [dependencies]
+sb4-coop = { path = "../coop" }
 sb4-gx = { path = "../gx" }
 sb4-hd = { path = "../hd" }
 sb4-input = { path = "../input" }

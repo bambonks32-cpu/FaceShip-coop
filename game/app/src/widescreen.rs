@@ -261,6 +261,9 @@ pub fn layout_width(aspect: f64) -> u32 {
 /// (or stays in a centred 16:9 area). Call it once the game's code is in memory and before it
 /// starts: the game reads the width while it sets up its cameras and layouts.
 pub fn configure(mem: &Mem, aspect: f64, hud_at_edges: bool) {
+    if ASPECT.load(Ordering::Relaxed) == 0 {
+        ASPECT.store(aspect.to_bits(), Ordering::Relaxed);
+    }
     let width = layout_width(aspect);
     LAYOUT_WIDTH.store(width, Ordering::Relaxed);
     HUD_AT_EDGES.store(hud_at_edges, Ordering::Relaxed);
@@ -268,6 +271,25 @@ pub fn configure(mem: &Mem, aspect: f64, hud_at_edges: bool) {
     mem.wf32(EFFECT_SCALE, width as f32 / LAYOUT_SPACE_WIDTH);
     mem.wf32(SCREEN_CENTRE_X, width as f32 / 2.0);
 }
+
+/// Changes the picture's shape while the game runs (two players sharing the window): the
+/// camera and the culling follow at once, as they ask for the width every frame; menus and the
+/// HUD made before keep the shape they were made in until the next scene makes them again.
+pub fn set_aspect(mem: &Mem, aspect: f64) {
+    configure(mem, aspect, HUD_AT_EDGES.load(Ordering::Relaxed));
+    ASPECT.store(aspect.to_bits(), Ordering::Relaxed);
+    sb4_input::picture_shape(aspect as f32);
+}
+
+/// The picture's shape as the game was last given it.
+pub fn aspect() -> f64 {
+    match ASPECT.load(Ordering::Relaxed) {
+        0 => NATIVE_ASPECT,
+        bits => f64::from_bits(bits),
+    }
+}
+
+static ASPECT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Moves the HUD to the edges of a wider picture, or back into its centred 16:9 area, while
 /// the game runs (the settings menu's HUD placement): the layouts read it every frame.

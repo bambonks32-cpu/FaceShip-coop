@@ -1530,10 +1530,11 @@ mod tests {
     }
 
     /// The Controls page's row of the first binding: after the prompt style, vibration and its
-    /// strength, the second player, the pointer's source, and the pointer speed, two dead zones,
+    /// strength, the second player, the five two-player rows (the switch, the screen, going to a
+    /// galaxy, the player colours and the regroup), the pointer's source, and the pointer speed, two dead zones,
     /// the inverted pointer and the trigger threshold, and pointing by turning, its speed, the
     /// touchpad, the shake and the tilt.
-    const FIRST_BINDING: usize = 15;
+    const FIRST_BINDING: usize = 20;
 
     #[test]
     fn a_binding_is_taken_from_the_keyboard_and_from_the_gamepad() {

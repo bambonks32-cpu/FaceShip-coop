@@ -299,6 +299,37 @@ pub fn fps_counter(art: &Art, view: &View, fps: f32) -> Vec<Instance> {
     q.out
 }
 
+/// Two players (see `crate::coop`): the panes' frames and the line between them, given as
+/// flat rectangles, and a line of text on a plate near the top of the picture, in the game's
+/// menu lettering.
+pub fn coop_layer(art: &Art, view: &View, fills: &[([f32; 4], Rgba)], line: Option<&str>) -> Vec<Instance> {
+    let mut q = Quads::new(art);
+    for &([x0, y0, x1, y1], colour) in fills {
+        q.fill(x0, y0, x1, y1, colour);
+    }
+    if let Some(line) = line.filter(|l| !l.is_empty()) {
+        let [px0, py0, px1, py1] = view.picture;
+        let font = &art.body;
+        let row = ((py1 - py0) / 22.0).max(14.0);
+        let mut scale = row / font.cell_height;
+        // Narrowed to fit the picture, with a margin.
+        let room = (px1 - px0) * 0.92;
+        let width = text_width(font, line, scale, false);
+        if width > room {
+            scale *= room / width;
+        }
+        let width = text_width(font, line, scale, false);
+        let height = font.cell_height * scale;
+        let x = ((px0 + px1) - width) / 2.0;
+        let y = py0 + (py1 - py0) * 0.14;
+        let pad = height * 0.45;
+        let plate = [12, 20, 54, 190];
+        q.boxed(x - pad, y - pad * 0.6, x + width + pad, y + height + pad * 0.6, &art.plate, height * 0.5, plate, plate);
+        q.text(font, line, x, y, scale, Align::Left, [255; 4], BLACK, false);
+    }
+    q.out
+}
+
 /// How much of the scene the developer panel's plate hides, of 255: the game is seen through it.
 const PLATE_ALPHA: u8 = 138;
 

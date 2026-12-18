@@ -34,6 +34,7 @@ pub mod upscale;
 #[cfg(not(target_os = "macos"))]
 mod vr;
 mod watch;
+pub mod coop;
 pub use watch::drawing_now;
 mod window;
 
@@ -96,6 +97,9 @@ pub fn probe_vulkan(layer: *mut std::ffi::c_void, size: (u32, u32)) -> Result<Ve
 #[derive(Clone, Debug)]
 pub struct Options {
     pub title: String,
+    /// The second player's (Luigi's) game: its window has no frame and goes where Mario's
+    /// game puts it, over its part of Mario's window (see [`coop`]).
+    pub coop_luigi: bool,
     pub settings: Settings,
     /// Give the picture the window's shape when it opens, in place of `settings.aspect`.
     pub aspect_from_window: bool,

@@ -116,6 +116,9 @@ struct Api {
     set_window_fullscreen_mode: unsafe extern "C" fn(SdlWindow, *const DisplayMode) -> bool,
     set_window_fullscreen: unsafe extern "C" fn(SdlWindow, bool) -> bool,
     get_window_flags: unsafe extern "C" fn(SdlWindow) -> u64,
+    get_window_position: unsafe extern "C" fn(SdlWindow, *mut c_int, *mut c_int) -> bool,
+    set_window_bordered: unsafe extern "C" fn(SdlWindow, bool) -> bool,
+    set_window_always_on_top: unsafe extern "C" fn(SdlWindow, bool) -> bool,
     get_window_size_in_pixels: unsafe extern "C" fn(SdlWindow, *mut c_int, *mut c_int) -> bool,
     get_window_pixel_density: unsafe extern "C" fn(SdlWindow) -> f32,
     get_window_properties: unsafe extern "C" fn(SdlWindow) -> u32,
@@ -159,6 +162,9 @@ impl Api {
             set_window_fullscreen_mode: function!("SDL_SetWindowFullscreenMode"),
             set_window_fullscreen: function!("SDL_SetWindowFullscreen"),
             get_window_flags: function!("SDL_GetWindowFlags"),
+            get_window_position: function!("SDL_GetWindowPosition"),
+            set_window_bordered: function!("SDL_SetWindowBordered"),
+            set_window_always_on_top: function!("SDL_SetWindowAlwaysOnTop"),
             get_window_size_in_pixels: function!("SDL_GetWindowSizeInPixels"),
             get_window_pixel_density: function!("SDL_GetWindowPixelDensity"),
             get_window_properties: function!("SDL_GetWindowProperties"),
@@ -510,6 +516,7 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
         return Err(format!("the window could not be made: {}", sb4_sdl::error()));
     }
     OPEN.store(window, Ordering::Relaxed);
+    let _ = COOP_WINDOW.set(window as usize);
     set_icon(window);
     if framed {
         size_framed(window, chosen, display);
@@ -538,6 +545,12 @@ pub fn create(options: Options) -> Result<(Display, FrameSink), String> {
     // the player may be working in another program by now.
     let focused = flags & INPUT_FOCUS != 0;
     sb4_input::focus(focused);
+    crate::coop::note_focus(focused);
+    if options.coop_luigi {
+        // Luigi's window has no frame: it lies over its part of Mario's.
+        unsafe { (api.set_window_bordered)(window, false) };
+        let _ = COOP_LUIGI.set(window as usize);
+    }
     keep_awake(focused);
     // (What holds the game still in the background, as the player chose, goes by it too.)
     FOCUSED.with(|f| f.set(focused));
@@ -707,6 +720,52 @@ impl Display {
     }
 }
 
+/// Luigi's window, in the second player's game (see [`crate::coop`]).
+static COOP_LUIGI: OnceLock<usize> = OnceLock::new();
+/// Every window this game has: the one it opened, for the split to know where it is.
+static COOP_WINDOW: OnceLock<usize> = OnceLock::new();
+
+thread_local! {
+    static PLACED: std::cell::Cell<Option<(crate::coop::Rect, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tells the split where the window is, and puts Luigi's window where Mario's game says.
+fn coop_tick() {
+    let api = api();
+    let Some(&window) = COOP_WINDOW.get() else { return };
+    let window = window as SdlWindow;
+    let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+    unsafe {
+        if (api.get_window_position)(window, &mut x, &mut y) && (api.get_window_size_in_pixels)(window, &mut w, &mut h) {
+            crate::coop::note_window((x, y), (w.max(0) as u32, h.max(0) as u32));
+        }
+    }
+    if COOP_LUIGI.get().is_none() {
+        return;
+    }
+    let Some(to) = crate::coop::take_follow() else { return };
+    let front = crate::coop::focused() || crate::coop::partner_in_front();
+    let placed = PLACED.with(|c| c.get());
+    unsafe {
+        match to {
+            Some(rect) if rect.width > 0 && rect.height > 0 => {
+                if placed != Some((rect, front)) {
+                    (api.set_window_always_on_top)(window, front);
+                    (api.set_window_position)(window, rect.x, rect.y);
+                    (api.set_window_size)(window, rect.width, rect.height);
+                    (api.show_window)(window);
+                    PLACED.with(|c| c.set(Some((rect, front))));
+                }
+            }
+            _ if placed.is_some() => {
+                (api.hide_window)(window);
+                PLACED.with(|c| c.set(None));
+            }
+            _ => {}
+        }
+    }
+}
+
 fn run(vr: bool) -> ! {
     let api = api();
     let user = user_event();
@@ -732,6 +791,7 @@ fn run(vr: bool) -> ! {
         let ticking = sb4_perf::timing();
         let wait = with_app(App::tick).flatten();
         sb4_perf::slow_over("window tick", ticking, Duration::from_millis(50));
+        coop_tick();
         // Events left waiting: not waited for.
         if cut {
             continue;

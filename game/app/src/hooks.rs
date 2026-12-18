@@ -59,7 +59,7 @@ fn sound_class(caller: u32, number: impl FnOnce() -> u32) -> Option<Class> {
 #[unsafe(no_mangle)]
 pub fn hle_sound_mix(c: &mut Cpu) {
     if let Some(class) = sound_class(c.lr, || c.mem.r32(c.r[3].wrapping_sub(NUMBER_BEFORE_PARAMETERS))) {
-        let gain = VOLUMES.gain(class, std::time::Instant::now());
+        let gain = VOLUMES.gain(class, std::time::Instant::now()) * crate::coop::gain(class);
         if gain != 1.0 {
             c.f[1] = Ps::s(c.f[1].0 * gain as f64);
         }

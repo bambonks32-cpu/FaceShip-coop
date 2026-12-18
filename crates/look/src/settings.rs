@@ -1912,6 +1912,32 @@ impl Pages<'_> {
         rows.note(ui, cx, note, color::DIM);
         rows.space(8.0);
 
+        rows.heading(ui, cx, "Two players");
+        page::switch_row(ui, cx, rows, "Luigi on a second gamepad", "coop_enabled", &mut self.settings.coop.enabled);
+        let on = self.settings.coop.enabled;
+        let splits = sb4_settings::Split::ALL;
+        let labels: Vec<&str> = splits.iter().map(|p| p.label()).collect();
+        let current = splits.iter().position(|p| *p == self.settings.coop.split);
+        if let Some(i) = page::choice_row(ui, cx, rows, "Screen", "coop_split", &labels, current, on) {
+            self.settings.coop.split = splits[i];
+        }
+        let rules = sb4_settings::Travel::ALL;
+        let labels: Vec<&str> = rules.iter().map(|p| p.label()).collect();
+        let current = rules.iter().position(|p| *p == self.settings.coop.travel);
+        if let Some(i) = page::choice_row(ui, cx, rows, "Going to a galaxy", "coop_travel", &labels, current, on) {
+            self.settings.coop.travel = rules[i];
+        }
+        page::switch_row(ui, cx, rows, "Player colours", "coop_colours", &mut self.settings.coop.player_colours);
+        page::switch_row(ui, cx, rows, "Regroup (hold 1 and -)", "coop_regroup", &mut self.settings.coop.regroup);
+        let note = if on {
+            "Start on a second gamepad brings Luigi in, on the same file, in a game of his own beside Mario's: each can be in a different galaxy. \
+             Start and Select held together let him leave. Picking a star invites the other player (or, with Stay together, waits for them): hold - to join, 2 to stay."
+        } else {
+            "A second gamepad is left to the Co-Star Luma."
+        };
+        rows.note(ui, cx, note, color::DIM);
+        rows.space(8.0);
+
         rows.heading(ui, cx, "Pointer and sticks");
         let sources = PointerSource::ALL;
         let labels: Vec<&str> = sources.iter().map(|p| p.label()).collect();

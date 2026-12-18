@@ -534,6 +534,24 @@ struct Second {
     last_sample: Option<Instant>,
 }
 
+/// How long Start and Select are held together on the second gamepad before its player leaves.
+pub const COOP_LEAVE_HOLD: f64 = 1.5;
+
+/// The second gamepad as the second player's own game reads it (see [`set_coop`]).
+#[derive(Default)]
+struct Coop {
+    /// A second gamepad is kept for the second player: its Start brings them in.
+    enabled: bool,
+    /// The second player's game runs: the second gamepad plays it.
+    active: bool,
+    /// Start was down at the last look (a press is counted as it goes down).
+    start_down: bool,
+    /// Since when Start and Select have been held together.
+    leave_since: Option<f64>,
+    /// Remote buttons held only for the next read ([`tap_coop`]).
+    tapped: u32,
+}
+
 /// What the pointer follows while the pointer setting is automatic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pointing {
@@ -578,6 +596,8 @@ struct Host {
     /// What the VR headset's controllers are doing, set by [`vr`].
     vr: Option<Remote>,
     second: Second,
+    /// Two players, each in a game of their own (see [`set_coop`]).
+    coop: Coop,
     /// The game wants the remote's motor on.
     rumbling: bool,
     /// The game runs the second remote's motor (the second player's gamepad shakes).
@@ -617,6 +637,7 @@ impl Host {
             started: Instant::now(),
             vr: None,
             second: Second::default(),
+            coop: Coop::default(),
             rumbling: false,
             rumbling_second: false,
             menu_open: false,
@@ -720,7 +741,7 @@ impl Host {
     /// when only one of them is left it is the first player's.
     fn take_second_pad(&mut self, pads: &mut Vec<Connected>) -> Option<Pad> {
         self.second.motion = None;
-        if self.settings.co_star != CoStar::Gamepad {
+        if self.settings.co_star != CoStar::Gamepad && !self.coop.enabled {
             (self.second.pad_name, self.second.first_name, self.second.pad_seen) = (None, None, None);
             return None;
         }
@@ -923,7 +944,7 @@ impl Host {
         if self.second.scripted {
             return Some(Remote { buttons: self.second.held, pointer: self.second.scripted_pointer, ..Remote::default() });
         }
-        if self.scripted_only {
+        if self.scripted_only || self.coop.active {
             return None;
         }
         let quiet = self.menu_open || !self.focused;
@@ -968,6 +989,73 @@ impl Host {
                 Some(Remote { buttons, pointer: Some(*at), shake, ..Remote::default() })
             }
         }
+    }
+
+    /// The second player's whole remote and Nunchuk, from the second gamepad through the same
+    /// gamepad bindings as the first player's, while their game runs ([`set_coop`]). Read
+    /// after [`Host::sample`], which reads the gamepads. `None` while that gamepad is not there.
+    fn sample_coop(&mut self) -> Option<Remote> {
+        let now = Instant::now();
+        let dt = self.second.last_sample.map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
+        self.second.last_sample = Some(now);
+        if !self.coop.active {
+            return None;
+        }
+        let tapped = std::mem::take(&mut self.coop.tapped);
+        let Some(pad) = self.second.pad else { return self.second.pad_seen.map(|_| Remote { buttons: tapped, ..Remote::default() }) };
+        if self.menu_open {
+            self.second.feel.forget();
+            return Some(Remote { pointer: Some(self.second.stick_pointer), ..Remote::default() });
+        }
+        let felt = self.second.feel.read(self.second.motion.as_ref(), dt);
+        let mut remote = map(&self.settings, &Desk::default(), Some(&pad));
+        remote.buttons |= tapped;
+        remote.shake |= felt.shake && self.settings.motion_shake;
+        let (by, _) = self.moved_by_pad(felt);
+        let speed = stick_pointer_speed(pad.stick(false), self.settings.pointer_deadzone, self.aspect);
+        let speed = if self.settings.invert_pointer { [speed[0], -speed[1]] } else { speed };
+        let s = self.settings.pointer_sensitivity * dt;
+        let centre = pad.button(PadButton::RightThumb) && !self.bound(GamepadBind::Button(PadButton::RightThumb));
+        let at = &mut self.second.stick_pointer;
+        *at = [(at[0] + speed[0] * s + by[0]).clamp(-1.0, 1.0), (at[1] + speed[1] * s + by[1]).clamp(-1.0, 1.0)];
+        if centre {
+            *at = [0.0, 0.0];
+        }
+        remote.pointer = Some(*at);
+        remote.lean = felt.up.filter(|_| self.settings.motion_tilt).map(motion::lean);
+        Some(remote)
+    }
+
+    /// What the second gamepad asks of the second player's game: to come in (Start pressed
+    /// while it is not running) or to leave (Start and Select held [`COOP_LEAVE_HOLD`]).
+    fn coop_request(&mut self) -> CoopRequest {
+        if !self.coop.enabled {
+            return CoopRequest::None;
+        }
+        if !self.coop.active {
+            // Read the gamepads here too: before the second player is in, nothing else does
+            // between the game's reads of the first player's.
+            let _ = self.read_pad(false);
+        }
+        let Some(pad) = self.second.pad else {
+            self.coop.start_down = false;
+            self.coop.leave_since = None;
+            return CoopRequest::None;
+        };
+        let start = pad.button(PadButton::Start);
+        let pressed = start && !self.coop.start_down;
+        self.coop.start_down = start;
+        let now = self.now();
+        if start && pad.button(PadButton::Select) {
+            let since = *self.coop.leave_since.get_or_insert(now);
+            if self.coop.active && now - since >= COOP_LEAVE_HOLD {
+                self.coop.leave_since = None;
+                return CoopRequest::Leave;
+            }
+            return CoopRequest::None;
+        }
+        self.coop.leave_since = None;
+        if pressed && !self.coop.active { CoopRequest::Join } else { CoopRequest::None }
     }
 
     /// How hard the gamepads shake now, 0 (not at all) to 1: at the strength of the settings
@@ -1373,6 +1461,44 @@ pub fn sample_second() -> Option<Remote> {
     with_host(Host::sample_second)
 }
 
+/// What the second gamepad asks for (see [`coop_request`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoopRequest {
+    None,
+    Join,
+    Leave,
+}
+
+/// Keeps the second gamepad for a second player in a game of their own (`enabled`; the Co-Star
+/// setting has it otherwise), and says whether that game runs now (`active`): then
+/// [`sample_coop`] reads it as a whole remote and Nunchuk, and the Co-Star remote is not there.
+pub fn set_coop(enabled: bool, active: bool) {
+    with_host(|h| {
+        if active && !h.coop.active {
+            h.second.stick_pointer = [0.0, 0.0];
+            h.second.feel.forget();
+        }
+        h.coop.enabled = enabled || active;
+        h.coop.active = active;
+    });
+}
+
+/// The second player's remote and Nunchuk while their game runs (see [`set_coop`]). To be read
+/// after [`sample`].
+pub fn sample_coop() -> Option<Remote> {
+    with_host(Host::sample_coop)
+}
+
+/// Whether the second gamepad asks to bring the second player in, or to let them leave.
+pub fn coop_request() -> CoopRequest {
+    with_host(Host::coop_request)
+}
+
+/// Presses these remote buttons for the second player's next read (a scripted run's).
+pub fn tap_coop(buttons: u32) {
+    with_host(|h| h.coop.tapped |= buttons);
+}
+
 /// In a scripted run, a second player whose remote points at `position` (as for [`point`]) from
 /// now on, or away from the screen with `None`.
 pub fn point_second(position: Option<[f32; 2]>) {
@@ -1660,6 +1786,41 @@ mod tests {
         h.menu_open = false;
         h.settings.rumble = false;
         assert_eq!(h.second_rumble_level(), 0.0);
+    }
+
+    #[test]
+    fn the_second_gamepad_joins_plays_a_whole_remote_and_leaves() {
+        let mut h = Host::new();
+        let named = |name: &str, pad| Connected { name: name.into(), ..plugged(PadKind::Xbox, pad) };
+        let mut start = Pad::default();
+        start.set_button(PadButton::Start, true);
+        h.test_now = Some(0.0);
+        h.test_pads = vec![named("One", Pad::default())];
+        h.sample();
+        // Off: the second gamepad is the first player's too, and asks for nothing.
+        h.test_pads.push(named("Two", start));
+        assert_eq!(h.coop_request(), CoopRequest::None);
+        h.coop.enabled = true;
+        assert_eq!(h.coop_request(), CoopRequest::Join);
+        assert_eq!(h.coop_request(), CoopRequest::None, "a press counts once");
+        // In: its bindings make a whole remote and Nunchuk; the first player gets none of it.
+        h.coop.active = true;
+        let mut play = Pad::default();
+        play.set_button(PadButton::South, true);
+        play.set_axis(PadAxis::LeftStickX, 1.0);
+        h.test_pads[1] = named("Two", play);
+        assert_eq!(h.sample().buttons & button::A, 0);
+        let r = h.sample_coop().unwrap();
+        assert!(r.buttons & button::A != 0 && r.stick[0] > 0.9, "{r:?}");
+        assert_eq!(h.sample_second(), None);
+        // Start and Select held together let the player leave, after a while.
+        let mut both = start;
+        both.set_button(PadButton::Select, true);
+        h.test_pads[1] = named("Two", both);
+        h.sample();
+        assert_eq!(h.coop_request(), CoopRequest::None);
+        h.test_now = Some(COOP_LEAVE_HOLD + 0.1);
+        assert_eq!(h.coop_request(), CoopRequest::Leave);
     }
 
     #[test]

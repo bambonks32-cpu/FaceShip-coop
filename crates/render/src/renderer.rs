@@ -2071,12 +2071,11 @@ fn peeked(color: Color, peek: &Peek, bytes: &[u8]) -> u32 {
 
 /// The largest rectangle of the given aspect ratio centred in a `width`×`height` surface: where
 /// the picture goes. Left, top, right, bottom.
+///
+/// While the window is shared between two players, the picture goes into this game's pane
+/// instead, in the pane's shape (see [`crate::coop`]).
 pub(crate) fn letterbox(width: u32, height: u32, aspect: f64) -> (i32, i32, i32, i32) {
-    let (w, h) = (f64::from(width), f64::from(height));
-    let (bw, bh) = if w / h.max(1.0) > aspect { (h * aspect, h) } else { (w, w / aspect) };
-    let x = ((w - bw) / 2.0).round() as i32;
-    let y = ((h - bh) / 2.0).round() as i32;
-    (x, y, x + bw.round() as i32, y + bh.round() as i32)
+    crate::coop::letterbox(width, height, aspect)
 }
 
 /// Render-target pixels per framebuffer pixel, across and down, for a picture `width`×`height`
@@ -4368,6 +4367,10 @@ impl Renderer {
 
     /// Renders one frame and shows its display copy, if it has one.
     pub fn render(&mut self, frame: &Frame) -> Result<()> {
+        // The window was shared or given back whole: the picture is placed again.
+        if crate::coop::take_refit() {
+            self.recreate = true;
+        }
         self.render_blended(frame, None, true)
     }
 

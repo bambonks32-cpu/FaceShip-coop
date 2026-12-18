@@ -3102,6 +3102,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb4-coop"
+version = "1.0.1"
+dependencies = [
+ "memmap2",
+ "sb4-settings",
+]
+
+[[package]]
 name = "sb4-disc"
 version = "1.0.1"
 dependencies = [
@@ -3268,6 +3276,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "objc2-quartz-core",
  "png 0.17.16",
+ "sb4-coop",
  "sb4-formats",
  "sb4-gx",
  "sb4-hd",

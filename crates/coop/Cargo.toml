@@ -1,0 +1,11 @@
+[package]
+name = "sb4-coop"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Two players, each in a game of their own: the link between the two games, and how the screen is shared"
+
+[dependencies]
+sb4-settings = { path = "../settings" }
+memmap2 = "0.9"
+

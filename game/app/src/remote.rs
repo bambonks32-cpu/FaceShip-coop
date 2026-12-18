@@ -261,7 +261,13 @@ pub fn hle_kpad_read_ex(c: &mut Cpu) {
     let mem = c.mem;
     // The first player's remote is always there; the second player's while there is one.
     let remote = match chan {
-        0 => Some(sb4_input::sample()),
+        // Luigi's game plays the remote Mario's game read for it; Mario's hands the second
+        // gamepad's on as it reads its own.
+        0 => Some(crate::coop::luigi_remote().unwrap_or_else(|| {
+            let remote = sb4_input::sample();
+            crate::coop::after_sample(&remote);
+            remote
+        })),
         1 => sb4_input::sample_second(),
         _ => None,
     };
@@ -373,6 +379,7 @@ pub fn hle_wpad_control_motor(c: &mut Cpu) {
     }
     let on = c.r[4] == 1 && c.mem.r32(MOTOR_ENABLED) != 0;
     match c.r[3] {
+        0 if crate::coop::luigi_rumble(on) => {}
         0 => sb4_input::rumble(on),
         1 => sb4_input::rumble_second(on),
         _ => {}
