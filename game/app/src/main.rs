@@ -70,6 +70,8 @@ struct Options {
     holds: Vec<Hold>,
     /// Development aid: the galaxy (and scenario) to go to from Starship Mario, and from which frame.
     stage: Option<(String, u32, u64)>,
+    /// `--stage-now`: go to the galaxy from wherever the game is (the title included), without a save that reached the hub.
+    stage_now: bool,
     /// Development aid: put Mario here (the level's own coordinates) when this frame is shown.
     places: Vec<(u64, [f32; 3])>,
     /// Development aid: print where Mario is in these frames.
@@ -200,6 +202,7 @@ fn parse_options() -> Result<Options, String> {
         presses: Vec::new(),
         holds: Vec::new(),
         stage: None,
+        stage_now: false,
         places: Vec::new(),
         trace_mario: None,
         points: Vec::new(),
@@ -229,6 +232,10 @@ fn parse_options() -> Result<Options, String> {
             "--place" => options.places.push(parse_place(&value()?)?),
             "--trace-mario" => options.trace_mario = Some(parse_frames(&value()?).map_err(|e| format!("--trace-mario {e}"))?),
             "--stage" => options.stage = Some(parse_stage(&value()?)?),
+            "--stage-now" => {
+                options.stage = Some(parse_stage(&value()?)?);
+                options.stage_now = true;
+            }
             "--point" => options.points.push(parse_point(&value()?)?),
             "--stick" => options.sticks.push(parse_stick(&value()?)?),
             "--point2" => options.points2.push(parse_point(&value()?)?),
@@ -1449,7 +1456,11 @@ fn main() -> ExitCode {
         script_positions(&options.sticks, shown.clone(), "stick", sb4_input::stick);
     }
     if let Some((stage, scenario, frame)) = &options.stage {
-        warp::request(stage, *scenario, *frame);
+        if options.stage_now {
+            warp::request_now(stage, *scenario, *frame);
+        } else {
+            warp::request(stage, *scenario, *frame);
+        }
     }
     for &(frame, at) in &options.places {
         warp::place(frame, at);

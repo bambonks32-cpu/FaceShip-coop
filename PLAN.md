@@ -3310,6 +3310,9 @@ Galaxy names are the folders of `StageData`, as `IslandFleetGalaxy` (Sky Station
 it needs a save that has reached Starship Mario's hub (the scenario need not be open in it); a galaxy
 that is not on the disc, or a scenario beyond the galaxy's own, is refused before the game starts;
 the world maps, `WorldMap01Galaxy` to `WorldMap08Galaxy`, are gone to as the game goes to them, without a select;
+`--stage-now <galaxy>[:<scenario>][@f<frame>]` (as `--stage`, but from wherever the game is once no scene change is under way,
+with co-op travel's own way in: no save at the hub is needed, but it must be asked for once a file is in play, as in the
+opening; asked for from the title or the file select, the game stays on a white screen);
 it is `game/app/src/warp.rs`), `--place <x>,<y>,<z>@f<frame>` (puts Mario at that place in the
 level, in the game's own coordinates, when that frame is shown; give several), `--trace-mario <frame>[-<last>]`
 (prints where Mario is in those frames, for finding such coordinates), `--trace-gx <frame>[-<last>]`

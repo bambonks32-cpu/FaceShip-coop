@@ -106,6 +106,13 @@ pub fn request(stage: &str, scenario: u32, not_before: u64) {
     STATE.lock().unwrap().request = Some(Request { stage: stage.to_string(), scenario, not_before, anywhere: false });
 }
 
+/// `--stage-now`: as `request`, but from wherever the game is once no scene change is under way (the
+/// title and file select included), for tests that need no save that has reached the hub.
+pub fn request_now(stage: &str, scenario: u32, not_before: u64) {
+    ACTIVE.store(true, Ordering::Relaxed);
+    STATE.lock().unwrap().request = Some(Request { stage: stage.to_string(), scenario, not_before, anywhere: true });
+}
+
 /// Takes the player to this galaxy's star now, as the world map's choice and a click on the
 /// star would (co-op travel: an invitation taken, a pick agreed to).
 pub fn go(stage: &str, scenario: u32) {
